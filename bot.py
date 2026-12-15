@@ -8,12 +8,12 @@ from telegram.ext import (
     Application, CommandHandler, ContextTypes
 )
 
-from config import CHECK_INTERVAL, WEBSITE_URL
+from config import CHECK_INTERVAL, WEBSITE_URL, NOW_SHOWING_URL
 from database import (
     init_db, add_subscriber, remove_subscriber, get_subscribers,
     get_snapshot, save_snapshot, get_state, set_state,
 )
-from monitor import get_movies
+from monitor import get_movies, get_now_showing_movies
 
 logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
@@ -53,7 +53,6 @@ async def send_to_subscribers(app, message: str):
 
 
 async def run_check(app, notify=True):
-    # requests is blocking, so run the network request away from the event loop.
     movies = await asyncio.to_thread(get_movies)
     now = datetime.now(timezone.utc).isoformat()
     initialized = get_state("initialized") == "yes"
@@ -100,6 +99,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "🎬 Cineplex Watchdog is active!\n\n"
         "I'll notify you when detected movie information changes.\n"
+        "/nowshowing — list movies currently shown on the website\n"
         "/check — check the website now\n"
         "/status — monitoring status\n"
         "/stop — stop notifications"
@@ -122,6 +122,39 @@ async def check(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception as exc:
         logger.exception("Manual check failed")
         await update.message.reply_text(f"Website check failed: {type(exc).__name__}. Please try later.")
+
+
+async def now_showing(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("🎬 Checking the STAR Cineplex Now Showing catalogue…")
+    try:
+        movies = await asyncio.to_thread(get_now_showing_movies)
+        if not movies:
+            await update.message.reply_text(
+                "I couldn't read any movie titles from the Now Showing page.\n\n"
+                "The website may load its movie list with JavaScript, which this basic "
+                "HTML reader cannot see yet. The result does NOT mean zero movies are showing. "
+                "The page's live HTML/API needs to be inspected before the list can be made reliable."
+            )
+            return
+
+        lines = [
+            f"🎬 STAR CINEPLEX — NOW SHOWING",
+            f"Detected movies: {len(movies)}",
+            "",
+        ]
+        for index, movie in enumerate(movies, start=1):
+            lines.append(f"{index}. {movie['title']}")
+        lines.extend(["", f"Source: {NOW_SHOWING_URL}"])
+        message = "\n".join(lines)
+
+        # Telegram messages have a 4096-character limit.
+        for start_index in range(0, len(message), 3800):
+            await update.message.reply_text(message[start_index:start_index + 3800], disable_web_page_preview=True)
+    except Exception as exc:
+        logger.exception("Now Showing request failed")
+        await update.message.reply_text(
+            f"Could not read the Now Showing page ({type(exc).__name__}). Please try again later."
+        )
 
 
 async def status(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -156,6 +189,8 @@ def main():
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("stop", stop))
     app.add_handler(CommandHandler("check", check))
+    app.add_handler(CommandHandler("nowshowing", now_showing))
+    app.add_handler(CommandHandler("movies", now_showing))
     app.add_handler(CommandHandler("status", status))
     logger.info("Starting Cineplex Watchdog; interval=%s seconds", CHECK_INTERVAL)
     app.run_polling(allowed_updates=Update.ALL_TYPES)
