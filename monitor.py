@@ -1,7 +1,9 @@
 """Best-effort STAR Cineplex page reader.
 
-The official site's live HTML/API structure must be checked before relying on
-this scraper for complete movie, booking, or showtime coverage.
+The live site may render its catalogue with JavaScript. This reader uses the
+HTML/JSON-LD available to requests plus optional CSS selectors. If the site
+does not expose movie cards in its initial HTML, configure the selectors or
+add a browser/API integration after inspecting the live site.
 """
 import hashlib
 import json
@@ -11,7 +13,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from config import (
-    WEBSITE_URL, REQUEST_TIMEOUT, USER_AGENT,
+    WEBSITE_URL, NOW_SHOWING_URL, REQUEST_TIMEOUT, USER_AGENT,
     MOVIE_CARD_SELECTOR, TITLE_SELECTOR,
 )
 
@@ -33,7 +35,7 @@ def _json_ld_movies(soup):
             if any(str(k).lower() in {"movie", "screeningevent"} for k in kinds):
                 found.append(value)
             for key, child in value.items():
-                if key in {"itemListElement", "mainEntity", "about", "subjectOf"}:
+                if key in {"@graph", "itemListElement", "mainEntity", "about", "subjectOf"}:
                     walk(child)
 
     for script in soup.select('script[type="application/ld+json"]'):
@@ -62,7 +64,10 @@ def _normalize(item, base_url):
         availability = ", ".join(str(x.get("availability", "")) for x in offers if isinstance(x, dict))
 
     showtimes = []
-    for event in item.get("event", []) if isinstance(item.get("event"), list) else []:
+    events = item.get("event", [])
+    if isinstance(events, dict):
+        events = [events]
+    for event in events if isinstance(events, list) else []:
         if isinstance(event, dict) and event.get("startDate"):
             showtimes.append(str(event["startDate"]))
     if item.get("startDate"):
@@ -77,9 +82,9 @@ def _normalize(item, base_url):
     }
 
 
-def get_movies():
+def _get_movies_from_page(page_url):
     response = requests.get(
-        WEBSITE_URL,
+        page_url,
         headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml"},
         timeout=REQUEST_TIMEOUT,
     )
@@ -88,11 +93,11 @@ def get_movies():
 
     movies = []
     for raw in _json_ld_movies(soup):
-        normalized = _normalize(raw, WEBSITE_URL)
+        normalized = _normalize(raw, page_url)
         if normalized:
             movies.append(normalized)
 
-    # Optional selectors can be configured after inspecting the real page DOM.
+    # These selectors are optional and must match the live site's actual HTML.
     if MOVIE_CARD_SELECTOR:
         for card in soup.select(MOVIE_CARD_SELECTOR):
             title_node = card.select_one(TITLE_SELECTOR) if TITLE_SELECTOR else card
@@ -100,7 +105,7 @@ def get_movies():
             if not title:
                 continue
             anchor = card.select_one("a[href]") or card.find_parent("a", href=True)
-            link = urljoin(WEBSITE_URL, anchor["href"]) if anchor else WEBSITE_URL
+            link = urljoin(page_url, anchor["href"]) if anchor else page_url
             movies.append({
                 "title": title,
                 "url": link,
@@ -109,7 +114,6 @@ def get_movies():
                 "showtimes": [],
             })
 
-    # Deduplicate by canonical page URL + title.
     unique = {}
     for movie in movies:
         key = (movie["url"], movie["title"].casefold())
@@ -120,3 +124,13 @@ def get_movies():
         raw_key = f'{movie["url"]}|{movie["title"].casefold()}'
         movie["id"] = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
     return result
+
+
+def get_movies():
+    """Read the main site page for change monitoring."""
+    return _get_movies_from_page(WEBSITE_URL)
+
+
+def get_now_showing_movies():
+    """Read the official Now Showing catalogue page."""
+    return _get_movies_from_page(NOW_SHOWING_URL)
