@@ -4,7 +4,8 @@ A Telegram bot that monitors the official STAR Cineplex website and sends alerts
 
 ## Features
 
-- Telegram commands: `/start`, `/stop`, `/check`, `/status`
+- Telegram commands: `/start`, `/stop`, `/check`, `/status`, `/nowshowing` and `/movies`
+- `/nowshowing` lists the movie titles detected on the official Now Showing catalogue page and reports the detected count.
 - SQLite storage for subscribers and previously detected movie data
 - Alerts for newly detected movies and changes to release, booking, or showtime fields
 - Docker support and persistent database storage
@@ -12,57 +13,27 @@ A Telegram bot that monitors the official STAR Cineplex website and sends alerts
 
 ## Important scraper limitation
 
-The official website's live HTML/API structure has not yet been verified in this project. The scraper currently reads Movie/ScreeningEvent JSON-LD and supports optional CSS selectors. Some booking and showtime data may be loaded dynamically by JavaScript and therefore may not appear in the initial HTML.
+The official website may render its catalogue with JavaScript. The reader currently checks the HTML/JSON-LD returned to a basic HTTP request and supports optional CSS selectors. If the Now Showing page returns no titles, that does not mean there are no movies showing; the live page's JavaScript/API needs to be inspected and the reader updated for that data source.
 
-Before relying on alerts, inspect the live page and configure `MOVIE_CARD_SELECTOR` and `TITLE_SELECTOR` if needed. Do not assume a selector without verifying it. Respect the website's access policy; the default check interval is 5 minutes and the code enforces a 60-second minimum.
+Respect the website's access policy. The default monitoring interval is 5 minutes and the code enforces a 60-second minimum.
 
 ## Run locally (Windows)
 
 1. Install Python 3.11 or newer.
-2. Open this folder in VS Code.
-3. Create a virtual environment:
+2. Create a virtual environment and activate it.
+3. Install packages with `pip install -r requirements.txt`.
+4. Copy `.env.example` to `.env` and set `BOT_TOKEN`.
+5. Open Telegram and send `/start` to the bot.
+6. Start the program with `py bot.py`.
 
-   ```powershell
-   py -m venv .venv
-   .venv\Scripts\Activate.ps1
-   ```
-
-4. Install packages:
-
-   ```powershell
-   pip install -r requirements.txt
-   ```
-
-5. Copy `.env.example` to `.env`, then add your Telegram BotFather token to `BOT_TOKEN`.
-6. Open Telegram, send `/start` to your bot.
-7. Start the program:
-
-   ```powershell
-   py bot.py
-   ```
-
-The first successful check seeds the database and does not send old movies as new alerts. Subsequent detected changes can trigger messages.
+The first successful monitoring check seeds the database and does not send old movies as new alerts.
 
 ## Docker
 
 1. Create `.env` from `.env.example` and set `BOT_TOKEN`.
-2. Run:
-
-   ```bash
-   docker compose up -d --build
-   ```
-
-3. View logs:
-
-   ```bash
-   docker compose logs -f
-   ```
-
-4. Stop:
-
-   ```bash
-   docker compose down
-   ```
+2. Run `docker compose up -d --build`.
+3. View logs with `docker compose logs -f`.
+4. Stop with `docker compose down`.
 
 The `./data` directory stores the SQLite database and should be kept persistent.
 
