@@ -1,0 +1,9 @@
+services:
+  cineplex-watchdog:
+    build: .
+    container_name: cineplex-watchdog
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
